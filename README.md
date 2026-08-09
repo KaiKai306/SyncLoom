@@ -10,9 +10,19 @@ It is designed for workflows where both sides may change independently and where
 
 ## Project status
 
-SyncLoom is currently in the **pre-alpha design stage**. The public contracts, implementation language, package layout, and first executable release are still being defined.
+SyncLoom is currently in the **pre-alpha design stage**. Go has been selected for the core and CLI; the public contracts, package layout, and first executable release are still being defined.
 
 There is no installable release yet. Early versions will be published openly as the project evolves; they should not be treated as production-ready until explicitly stated.
+
+## Technology direction
+
+- **Core and CLI:** Go, with standalone builds planned for Windows, Linux, and macOS.
+- **Public contracts:** versioned JSON Schema plus language-neutral golden fixtures.
+- **Adapter boundary:** versioned JSON Lines or stdin/stdout RPC instead of Go's native plugin ABI.
+- **Git and cloud transport:** compose mature Git tooling and a controlled rclone integration rather than rebuilding transport protocols.
+- **Other languages:** future SDKs may wrap the public contracts and process interface, but must not reimplement synchronization decisions.
+
+Exact Go, schema, and protocol versions will be frozen with the first source milestone.
 
 ## What SyncLoom is for
 

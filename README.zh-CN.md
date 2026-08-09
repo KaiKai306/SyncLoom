@@ -10,9 +10,19 @@ SyncLoom 是一个处于实验阶段、面向内容且与后端无关的同步�
 
 ## 项目状态
 
-SyncLoom 当前处于 **pre-alpha设计阶段**。公共契约、实现语言、包结构和首个可执行版本仍在确定中。
+SyncLoom 当前处于 **pre-alpha设计阶段**。核心与CLI已经确定使用Go；公共契约、包结构和首个可执行版本仍在确定中。
 
 目前没有可安装版本。项目会在开发过程中持续公开早期版本；除非明确说明，否则不应将这些版本用于生产环境。
+
+## 技术方向
+
+- **核心与CLI：** 使用Go，计划为Windows、Linux和macOS提供独立可执行文件。
+- **公共契约：** 使用版本化JSON Schema和语言无关的golden fixtures。
+- **Adapter边界：** 使用版本化JSON Lines或stdin/stdout RPC，不依赖Go原生plugin ABI。
+- **Git与云传输：** 组合成熟Git工具和受控rclone集成，不重新实现传输协议。
+- **其他语言：** 未来SDK可以封装公共契约和进程接口，但不得重新实现同步决策逻辑。
+
+精确Go、schema和协议版本将在首个源码里程碑中冻结。
 
 ## SyncLoom解决什么问题
 
