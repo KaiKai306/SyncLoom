@@ -1,0 +1,287 @@
+name: SyncLoom formal-candidate Windows security SBOM gate
+
+on:
+  push:
+    branches:
+      - gate/formal-candidate-security-sbom-windows-20260813
+
+permissions:
+  contents: read
+
+concurrency:
+  group: syncloom-formal-candidate-windows-security-sbom-20260813
+  cancel-in-progress: false
+
+jobs:
+  formal-candidate-windows-security-sbom:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Clone and bind exact public carrier
+        continue-on-error: true
+        env:
+          EXPECTED_REPOSITORY: KaiKai306/SyncLoom
+          EXPECTED_BRANCH: gate/formal-candidate-security-sbom-windows-20260813
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $evidence = Join-Path $env:RUNNER_TEMP 'syncloom-formal-candidate-windows-security-sbom-evidence'
+          New-Item -ItemType Directory -Force -Path (Join-Path $evidence 'runner') | Out-Null
+          $record = [ordered]@{
+            observed_at_utc = [DateTime]::UtcNow.ToString('o')
+            repository = $env:GITHUB_REPOSITORY
+            event = $env:GITHUB_EVENT_NAME
+            ref = $env:GITHUB_REF
+            ref_name = $env:GITHUB_REF_NAME
+            trigger_sha = $env:GITHUB_SHA
+            run_id = $env:GITHUB_RUN_ID
+            run_attempt = $env:GITHUB_RUN_ATTEMPT
+            runner_image = $env:ImageOS
+            runner_os = $env:RUNNER_OS
+            runner_arch = $env:RUNNER_ARCH
+          }
+          $record | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $evidence 'runner\trigger.json') -Encoding utf8NoBOM
+          if ($env:GITHUB_REPOSITORY -cne $env:EXPECTED_REPOSITORY) { throw 'Unexpected repository' }
+          if ($env:GITHUB_EVENT_NAME -cne 'push') { throw 'Unexpected event' }
+          if ($env:GITHUB_REF_NAME -cne $env:EXPECTED_BRANCH) { throw 'Unexpected branch' }
+          $repo = Join-Path $env:RUNNER_TEMP 'syncloom-carrier'
+          git clone --depth 1 --single-branch --branch $env:EXPECTED_BRANCH "https://github.com/$($env:GITHUB_REPOSITORY).git" $repo 2>&1 |
+            Set-Content -LiteralPath (Join-Path $evidence 'runner\clone.log') -Encoding utf8NoBOM
+          if ($LASTEXITCODE -ne 0) { throw 'Unauthenticated shallow clone failed' }
+          $head = (git -C $repo rev-parse HEAD).Trim()
+          if ($head -cne $env:GITHUB_SHA) { throw 'Clone HEAD differs from trigger SHA' }
+          $head | Set-Content -LiteralPath (Join-Path $evidence 'runner\clone-head.txt') -Encoding ascii
+
+      - name: Set up fixed Go 1.26.5
+        id: setup_go
+        continue-on-error: true
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.5'
+          architecture: x64
+          cache: false
+          check-latest: false
+          token: ''
+
+      - name: Collect and reconcile controlled evidence
+        if: always()
+        env:
+          EXPECTED_REPOSITORY: KaiKai306/SyncLoom
+          EXPECTED_BRANCH: gate/formal-candidate-security-sbom-windows-20260813
+          SETUP_GO_VERSION: ${{ steps.setup_go.outputs.go-version }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $ProgressPreference = 'SilentlyContinue'
+          $evidence = Join-Path $env:RUNNER_TEMP 'syncloom-formal-candidate-windows-security-sbom-evidence'
+          $repo = Join-Path $env:RUNNER_TEMP 'syncloom-carrier'
+          $tools = Join-Path $env:RUNNER_TEMP 'syncloom-gate-tools'
+          $cache = Join-Path $env:RUNNER_TEMP 'syncloom-gate-cache'
+          $ledger = Join-Path $evidence 'ledger\steps.tsv'
+          $dirs = 'candidate','carrier','runner','tools\go','tools\govulncheck','tools\syft','binary','govulncheck','sbom','validation','reconciliation','freshness','hygiene','ledger','manifest'
+          foreach ($dir in $dirs) { New-Item -ItemType Directory -Force -Path (Join-Path $evidence $dir) | Out-Null }
+          New-Item -ItemType Directory -Force -Path $tools,$cache | Out-Null
+          "step`tstarted_at_utc`tcompleted_at_utc`texit_code`tstatus`tnote" | Set-Content -LiteralPath $ledger -Encoding utf8NoBOM
+
+          function Add-Ledger([string]$Name,[string]$Start,[int]$Code,[string]$Status,[string]$Note='') {
+            $safe = $Note.Replace("`r",' ').Replace("`n",' ').Replace("`t",' ')
+            "$Name`t$Start`t$([DateTime]::UtcNow.ToString('o'))`t$Code`t$Status`t$safe" | Add-Content -LiteralPath $ledger -Encoding utf8NoBOM
+          }
+          function Run-Captured([string]$Name,[string]$Dir,[string]$File,[string[]]$Arguments,[string]$Working=$repo) {
+            New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+            $start=[DateTime]::UtcNow.ToString('o'); $stdout=Join-Path $Dir "$Name.stdout.txt"; $stderr=Join-Path $Dir "$Name.stderr.txt"
+            try {
+              $p=Start-Process -FilePath $File -ArgumentList $Arguments -WorkingDirectory $Working -NoNewWindow -Wait -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+              $code=$p.ExitCode
+            } catch { $_ | Out-String | Set-Content -LiteralPath $stderr -Encoding utf8NoBOM; $code=127 }
+            $safeArguments=@($Arguments|ForEach-Object{($_ -replace [regex]::Escape($env:RUNNER_TEMP),'<runner-temp>') -replace [regex]::Escape($env:GITHUB_WORKSPACE),'<workspace>'})
+            [ordered]@{started_at_utc=$start;completed_at_utc=[DateTime]::UtcNow.ToString('o');exit_code=$code;file=(Split-Path $File -Leaf);arguments=$safeArguments} |
+              ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $Dir "$Name.command.json") -Encoding utf8NoBOM
+            return $code
+          }
+          function Hash-Lower([string]$Path) { (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant() }
+          function Record-PE([string]$Path,[string]$Out) {
+            $item = Get-Item -LiteralPath $Path
+            $stream=[IO.File]::OpenRead($Path);try{$reader=[IO.BinaryReader]::new($stream);if($reader.ReadUInt16() -ne 0x5A4D){throw 'Not MZ'};$stream.Position=0x3c;$peOffset=$reader.ReadUInt32();$stream.Position=$peOffset;if($reader.ReadUInt32() -ne 0x00004550){throw 'Not PE'};$machine=('0x{0:x4}' -f $reader.ReadUInt16())}finally{$stream.Dispose()}
+            [ordered]@{file=$item.Name;bytes=$item.Length;sha256=(Hash-Lower $Path);machine=$machine;file_version=$item.VersionInfo.FileVersion;product_version=$item.VersionInfo.ProductVersion} |
+              ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $Out -Encoding utf8NoBOM
+          }
+
+          $start=[DateTime]::UtcNow.ToString('o')
+          $identityPass = (Test-Path -LiteralPath $repo) -and $env:GITHUB_REPOSITORY -ceq $env:EXPECTED_REPOSITORY -and $env:GITHUB_EVENT_NAME -ceq 'push' -and $env:GITHUB_REF_NAME -ceq $env:EXPECTED_BRANCH
+          if ($identityPass) { $head=(git -C $repo rev-parse HEAD).Trim(); $identityPass=($LASTEXITCODE -eq 0 -and $head -ceq $env:GITHUB_SHA) }
+          Add-Ledger 'clone_identity' $start $(if($identityPass){0}else{1}) $(if($identityPass){'PASS'}else{'FAIL'}) 'public exact-ref shallow clone and trigger identity'
+
+          $candidateManifest = @'
+          095389b31be882b211976709bf832544ac741e3b036c8b44c349d7814a01ed6b  390  cmd/syncloom/main.go
+          5cf31311636ec6e9bde9e597fffa6ed9e647b284d14b4597539042fb45b2e351  272  cmd/syncloom/main_test.go
+          dffd74038b3cad08ae9730251569ed8a904203a068090315f2f38ea12717bb88  911  docs/adr/0001-v0-foundations.md
+          e7b44d2c0e7f266d91c8f6c4c5deb5f19aee841baf020f8522222ebd5cba36c1  2439  docs/adr/0002-route-a1-changeset-identity.md
+          06a42b6d5b0c5df32a17811bd590ad18827bf3743207ee3f744537a00db4c99a  2899  docs/experimental-dependency.md
+          ce52f5429aa6c265ad6ce630e4af0a87378e39133765301203d98f60fca2f86a  145  go.mod
+          ac4e1037ea4831943d16c728214644157262290b630ab5d3ed3f63c90c016ccc  243  go.sum
+          ad6c206a41b80e40b09ce8aac15d868a20f1b5384628bc41ba9f8239e841872a  140  internal/adapter/doc.go
+          90a267a1d68ce5bdf1a89e88a512f2a69418e8e46007221229d9cb7bd8f8c4fd  1796  internal/changesetid/boundary_test.go
+          208b2ac68994fa2ce381437dd8ba8a50b46adf524f6d056dc6a36915249ac54c  371  internal/changesetid/errors.go
+          809bf4d3dc2e58b90d0073d7adca536622e01710f6c1d1afccc5ae7c907a672b  937  internal/changesetid/identity.go
+          93c689a009d3693101abfa0f96f9328f54866d1a33a28725800b35966d7628d9  12762  internal/changesetid/identity_test.go
+          a7fc2306dbe31b1a9a4e34ae87057afa2ca05324fc706da319f8f85ba0eb6731  2471  internal/changesetid/profile.go
+          9811863be4a27ee906f66a38dfe2d839d7745cebd15952524ddd36f3bfe46839  3080  internal/changesetid/projection.go
+          8f7e1c1e8c7c754f1657fdfcabb692cfab4a32ac3a9701c44a1b3fc870813d43  6138  internal/changesetid/vectors_test.go
+          248651ebceceeead841fb0d5087cfccc1fba1db095e47ff08f5beb74ab50e762  138  internal/engine/doc.go
+          13acbf39610a419fd9cde6e44a8c8c99b4da8a87af684d1890b3d99b1ce3ef06  8656  internal/model/model.go
+          7a1bb10927a27bd76715055f9eaa4610a5b0e0b2b329812b57e7a083ac903e0b  9167  internal/model/model_test.go
+          b8ddc952391c75eac7bc2e6024250d31b5e0f607a992963de5d73766b2be3c19  24212  internal/model/validate.go
+          5e5f1d103372a88ec0ba2a32ac0e779695125f05b6095511e322565a6c026f74  5126  internal/model/validate_test.go
+          fd0c6a4cbedf5628962a197e25cf2057f9d0d8c6392861fea2f4a2d4ec9da89e  136  internal/protocol/doc.go
+          c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4  11357  LICENSE
+          5847aeb35a857ae91f1acef754896c51c3e34fa7b79e64f2a7094fae9af574d9  6400  README.md
+          55ff34e528f34d6ff0942511434ce7d375ca70c532f72e8bd3b7bb64f4988cdd  5651  README.zh-CN.md
+          cbd5cd5a9a19c86bfb3affd7bbfec1d2257a836a4fcb91490b6743962be071ed  3516  schema/v0/adapter-message.schema.json
+          7627ad4634231ccd1bb9e5bbf4a7a4ccc5e4c9c4a63b7bd34b78c7efea286151  2443  schema/v0/baseline.schema.json
+          b8d87cf2da6e6a71e4788429ad21b8bbbf9e2ad21f7e32edf26ef22736f879e7  7221  schema/v0/changeset.schema.json
+          e9d27cea35550e38d48efe57d28fa7149ffb393b669dbdcfa3bb79e321b6ebc2  5198  schema/v0/cli-result.schema.json
+          2221e5021cfc4d7a9dcf889389f805b51f0aea801c15264791db6d0e33bafae1  1837  schema/v0/config.schema.json
+          90cf553a8a47286eadc994c95c596b9c1f4970e7545c54fb505a6b50098e5dc2  5911  schema/v0/README.md
+          a6fb8fb7d5c967d207e525d4cd3d05b11962f6c5b247a681c9790f88283ebec2  2873  schema/v0/receipt.schema.json
+          0ea5dc2104d958d8fe50326ca51c103e0860157749b05dc34447534437cb46d3  29585  testdata/golden/artifacts.json
+          404b900530a1ea880f5f4a571c99b6b7a5736660ce5b550222d129749b9cb217  11153  testdata/golden/changeset-id-vectors.json
+          2dd56e17a7a0c3050a18a34e31303596796977d6bf7124ac78b55f2b29e4b9d1  17336  testdata/golden/model-invalid.json
+          d1a755b9668a3040bdbf1220c4153bd09e7ce62b26ef3e0cc8f56c0d9003613c  2022  testdata/golden/model-valid.json
+          b991cea82c9e8b33f1c84544249ecf74199b1fc796cf527ce5e4b6286efbac55  2656  testdata/golden/README.md
+          5e3220725b136a313909711c3a289f81c001916aa70748e5016692a2a12aad71  6703  testdata/golden/scenarios.json
+          aaf1f0b7420d0afe741fecef44ce71f2fae2e3884c2b9de1ac3923d38e36398e  1802  THIRD_PARTY_NOTICES.md
+          '@ -replace '(?m)^          ',''
+          $candidateProjection=Join-Path $env:RUNNER_TEMP 'syncloom-candidate-38';New-Item -ItemType Directory -Force -Path $candidateProjection|Out-Null
+          $start=[DateTime]::UtcNow.ToString('o'); $actual=@(); [int64]$total=0; $ok=$identityPass
+          foreach($line in ($candidateManifest -split "`r?`n" | Where-Object {$_})) {
+            if($line -notmatch '^([0-9a-f]{64})  ([0-9]+)  (.+)$'){$ok=$false;continue}
+            $path=Join-Path $repo ($Matches[3].Replace('/','\')); if(!(Test-Path -LiteralPath $path)){$ok=$false;continue}
+            $item=Get-Item -LiteralPath $path; $hash=Hash-Lower $path
+            if($hash -cne $Matches[1] -or $item.Length -ne [int64]$Matches[2]){$ok=$false}
+            $actual += "$hash  $($item.Length)  $($Matches[3])"; $total += $item.Length
+            $projected=Join-Path $candidateProjection ($Matches[3].Replace('/','\'));New-Item -ItemType Directory -Force -Path (Split-Path $projected) | Out-Null;Copy-Item -LiteralPath $path -Destination $projected
+          }
+          $actualText=($actual -join "`r`n")+"`r`n"; $actualPath=Join-Path $evidence 'candidate\candidate-source-manifest.canonical.txt'
+          [IO.File]::WriteAllText($actualPath,$actualText,[Text.UTF8Encoding]::new($false)); $digest=Hash-Lower $actualPath
+          $ok=$ok -and $actual.Count -eq 38 -and $total -eq 206093 -and $digest -ceq '7f3a8e0a2fc0dbcfa64780bf8382f4cdbfd5a2578893d1c88c33a61a796030d9'
+          [ordered]@{count=$actual.Count;bytes=$total;canonical_sha256=$digest;carrier_tooling_excluded=$true;status=$(if($ok){'PASS'}else{'FAIL'})} | ConvertTo-Json | Set-Content (Join-Path $evidence 'candidate\binding.json') -Encoding utf8NoBOM
+          Add-Ledger 'candidate_binding' $start $(if($ok){0}else{1}) $(if($ok){'PASS'}else{'FAIL'}) 'exact 38 files / 206093 bytes / accepted CRLF canonical digest'
+
+          $wheelExpected=[ordered]@{
+            'attrs-26.1.0-py3-none-any.whl'=@(67548,'c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309')
+            'jsonschema-4.23.0-py3-none-any.whl'=@(88462,'fbadb6f8b144a8f8cf9f0b89ba94501d143e50411a1278633f56a7acf7fd5566')
+            'jsonschema_specifications-2025.9.1-py3-none-any.whl'=@(18437,'98802fee3a11ee76ecaca44429fda8a41bff98b00a0f2838151b113f210cc6fe')
+            'referencing-0.37.0-py3-none-any.whl'=@(26766,'381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231')
+            'rpds_py-2026.6.3-cp313-cp313-win_amd64.whl'=@(219454,'9250a9a0a6fd4648b3f868da8d91a4c52b5811a62df58e753d50ae4454a36f80')
+            'typing_extensions-4.16.0-py3-none-any.whl'=@(45571,'481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8')
+          }
+          $start=[DateTime]::UtcNow.ToString('o'); $wheelDir=Join-Path $repo '.github\carrier\validator-wheels'; $wheelRows=@(); $wheelOK=$true
+          foreach($name in $wheelExpected.Keys){$p=Join-Path $wheelDir $name;$i=Get-Item -LiteralPath $p -ErrorAction SilentlyContinue;$h=$(if($i){Hash-Lower $p}else{''});$pass=$i -and $i.Length -eq $wheelExpected[$name][0] -and $h -ceq $wheelExpected[$name][1];$wheelOK=$wheelOK -and $pass;$wheelRows += [ordered]@{file=$name;bytes=$(if($i){$i.Length}else{0});sha256=$h;status=$(if($pass){'PASS'}else{'FAIL'})}}
+          $workflow=Join-Path $repo '.github\workflows\syncloom-formal-candidate-windows-security-sbom.yml'; $carrier=@([ordered]@{file='.github/workflows/syncloom-formal-candidate-windows-security-sbom.yml';bytes=(Get-Item $workflow).Length;sha256=(Hash-Lower $workflow);class='carrier tooling'})+$wheelRows
+          $carrier | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $evidence 'carrier\manifest.json') -Encoding utf8NoBOM
+          Add-Ledger 'carrier_wheels' $start $(if($wheelOK){0}else{1}) $(if($wheelOK){'PASS'}else{'FAIL'}) 'six local wheels verified before install'
+
+          $start=[DateTime]::UtcNow.ToString('o'); $go=(Get-Command go.exe -ErrorAction SilentlyContinue).Source; $goOK=$false
+          if($go){$goversion=(go env GOVERSION).Trim();$goos=(go env GOOS).Trim();$goarch=(go env GOARCH).Trim();$goOK=$goversion -ceq 'go1.26.5' -and $goos -ceq 'windows' -and $goarch -ceq 'amd64' -and $env:SETUP_GO_VERSION -match '^1[.]26[.]5';Record-PE $go (Join-Path $evidence 'tools\go\identity.json');go version -m $go 2>&1 | Set-Content (Join-Path $evidence 'tools\go\version-m.txt') -Encoding utf8NoBOM;"setup_go_output=$($env:SETUP_GO_VERSION)"|Set-Content (Join-Path $evidence 'tools\go\setup-action-output.txt') -Encoding ascii}
+          Add-Ledger 'go_identity' $start $(if($goOK){0}else{1}) $(if($goOK){'PASS'}else{'FAIL'}) 'requires actual go1.26.5 windows/amd64'
+          $env:GOCACHE=Join-Path $cache 'gocache';$env:GOMODCACHE=Join-Path $cache 'gomodcache';$env:GOPATH=Join-Path $cache 'gopath';$env:GOBIN=Join-Path $tools 'go-bin';$env:GOTMPDIR=Join-Path $cache 'gotmp';$env:CGO_ENABLED='0';New-Item -ItemType Directory -Force -Path $env:GOCACHE,$env:GOMODCACHE,$env:GOPATH,$env:GOBIN,$env:GOTMPDIR | Out-Null
+          foreach($spec in @(@('go-mod-verify','mod','verify'),@('go-list-modules','list','-m','-json','all'),@('go-mod-graph','mod','graph'),@('go-list-packages','list','-json','./...'),@('go-list-deps','list','-deps','-json','./...'),@('go-test','test','./...'),@('go-vet','vet','./...'))){$name=$spec[0];$code=Run-Captured $name (Join-Path $evidence 'candidate') $go $spec[1..($spec.Count-1)];Add-Ledger $name ([DateTime]::UtcNow.ToString('o')) $code $(if($code -eq 0){'PASS'}else{'FAIL'})}
+
+          $start=[DateTime]::UtcNow.ToString('o'); $install=Run-Captured 'install' (Join-Path $evidence 'tools\govulncheck') $go @('install','golang.org/x/vuln/cmd/govulncheck@v1.1.4');$gv=Join-Path $env:GOBIN 'govulncheck.exe';$gvOK = $install -eq 0 -and (Test-Path $gv)
+          if($gvOK){Record-PE $gv (Join-Path $evidence 'tools\govulncheck\identity.json');Run-Captured 'version' (Join-Path $evidence 'tools\govulncheck') $gv @('-version')|Out-Null;Run-Captured 'help' (Join-Path $evidence 'tools\govulncheck') $gv @('-help')|Out-Null;go version -m $gv 2>&1|Set-Content (Join-Path $evidence 'tools\govulncheck\go-version-m.txt') -Encoding utf8NoBOM;$src=Join-Path $env:GOMODCACHE 'golang.org\x\vuln@v1.1.4';if(Test-Path $src){Run-Captured 'tool-modules' (Join-Path $evidence 'tools\govulncheck') $go @('list','-m','-json','all') $src|Out-Null;Run-Captured 'tool-graph' (Join-Path $evidence 'tools\govulncheck') $go @('mod','graph') $src|Out-Null;Copy-Item (Join-Path $src 'go.sum') (Join-Path $evidence 'tools\govulncheck\resolved-go.sum') -ErrorAction SilentlyContinue}}
+          Add-Ledger 'govulncheck_tool' $start $(if($gvOK){0}else{$install}) $(if($gvOK){'PASS'}else{'UNKNOWN'}) 'exact golang.org/x/vuln/cmd/govulncheck@v1.1.4'
+
+          $binary=Join-Path $evidence 'binary\syncloom-windows-amd64.exe';$start=[DateTime]::UtcNow.ToString('o');$build=Run-Captured 'build' (Join-Path $evidence 'binary') $go @('build','-mod=readonly','-trimpath','-buildvcs=false','-o',$binary,'./cmd/syncloom');$binOK = $build -eq 0 -and (Test-Path $binary);if($binOK){Record-PE $binary (Join-Path $evidence 'binary\identity.json');go version -m $binary 2>&1|Set-Content (Join-Path $evidence 'binary\go-version-m.txt') -Encoding utf8NoBOM};Add-Ledger 'real_cli_build' $start $build $(if($binOK){'PASS'}else{'FAIL'}) '-mod=readonly -trimpath -buildvcs=false; NOT RELEASE'
+
+          $scanSpecs=@(
+            @('module',@('-scan=module')),
+            @('candidate-source',@('./...')),
+            @('facade',@('./internal/changesetid')),
+            @('cli-source',@('./cmd/syncloom')),
+            @('cli-binary',@('-mode=binary',$binary))
+          )
+          foreach($scan in $scanSpecs){$name=$scan[0];$dir=Join-Path $evidence "govulncheck\$name";New-Item -ItemType Directory -Force -Path $dir|Out-Null;$start=[DateTime]::UtcNow.ToString('o');if($gvOK -and ($name -ne 'cli-binary' -or $binOK)){$jsonArgs=@($scan[1])+@('-format','json');$textArgs=@($scan[1])+@('-show','verbose');$jc=Run-Captured 'json' $dir $gv $jsonArgs;$tc=Run-Captured 'text' $dir $gv $textArgs;$known=($jc -in 0,3) -and ($tc -in 0,3);$finding=($jc -eq 3) -or ($tc -eq 3);$status=$(if(!$known){'UNKNOWN'}elseif($finding){'FAIL'}else{'PASS'});$code=$(if($finding){3}elseif($known){0}else{$jc})}else{$status='UNKNOWN';$code=127};Add-Ledger "govulncheck_$name" $start $code $status 'zero findings is limited to recorded tool/database/time/call paths and is not proof of no vulnerabilities'}
+
+          $start=[DateTime]::UtcNow.ToString('o');$pythonCandidates=@(Get-ChildItem -LiteralPath $env:RUNNER_TOOL_CACHE -Recurse -File -Filter python.exe -ErrorAction SilentlyContinue | Where-Object {$_.FullName -match '[\\/]Python[\\/]3[.]13[.]14[\\/]x64[\\/]python[.]exe$'});$pyOK=$pythonCandidates.Count -eq 1;$py=$(if($pyOK){$pythonCandidates[0].FullName}else{$null})
+          if($pyOK){& $py -c "import platform,sys; assert sys.version_info[:3]==(3,13,14); assert platform.machine().upper() in ('AMD64','X86_64'); print(sys.version); print(platform.platform())" 2>&1|Set-Content (Join-Path $evidence 'validation\python-identity.txt') -Encoding utf8NoBOM;$pyOK = $LASTEXITCODE -eq 0;Record-PE $py (Join-Path $evidence 'validation\python-pe.json')}
+          $venv=Join-Path $tools 'validator';if($pyOK){& $py -m venv $venv 2>&1|Set-Content (Join-Path $evidence 'validation\venv.log') -Encoding utf8NoBOM;$vpy=Join-Path $venv 'Scripts\python.exe';$wheelPaths=@($wheelExpected.Keys|ForEach-Object{Join-Path $wheelDir $_});& $vpy -m pip install --no-index --no-deps --disable-pip-version-check @wheelPaths 1>(Join-Path $evidence 'validation\pip-install.stdout.txt') 2>(Join-Path $evidence 'validation\pip-install.stderr.txt');$pip=$LASTEXITCODE;& $vpy -m pip check 1>(Join-Path $evidence 'validation\pip-check.stdout.txt') 2>(Join-Path $evidence 'validation\pip-check.stderr.txt');$check=$LASTEXITCODE;$inventoryScript=Join-Path $tools 'inventory.py';@'
+          import importlib.metadata as md, json, re, sys
+          canon=lambda s: re.sub(r'[-_.]+','-',s).lower()
+          expected={'attrs':'26.1.0','jsonschema':'4.23.0','jsonschema-specifications':'2025.9.1','referencing':'0.37.0','rpds-py':'2026.6.3','typing-extensions':'4.16.0'}
+          found={canon(d.metadata['Name']):d.version for d in md.distributions() if canon(d.metadata['Name']) not in {'pip','setuptools'}}
+          result={'expected':expected,'found':found,'unexpected':sorted(set(found)-set(expected)),'missing':sorted(set(expected)-set(found)),'version_mismatch':{k:[expected[k],found.get(k)] for k in expected if found.get(k)!=expected[k]}}
+          result['status']='PASS' if not result['unexpected'] and not result['missing'] and not result['version_mismatch'] else 'FAIL'
+          print(json.dumps(result,indent=2,sort_keys=True));raise SystemExit(0 if result['status']=='PASS' else 1)
+          '@ -replace '(?m)^          ',''|Set-Content $inventoryScript -Encoding utf8NoBOM;& $vpy $inventoryScript 1>(Join-Path $evidence 'validation\inventory.json') 2>(Join-Path $evidence 'validation\inventory.stderr.txt');$inventory=$LASTEXITCODE;$validatorOK = $pip -eq 0 -and $check -eq 0 -and $inventory -eq 0}else{$validatorOK=$false}
+          Add-Ledger 'offline_validator' $start $(if($validatorOK){0}else{1}) $(if($validatorOK){'PASS'}else{'FAIL'}) 'CPython 3.13.14 x64; six explicit --no-index --no-deps wheel paths; exact inventory'
+
+          $start=[DateTime]::UtcNow.ToString('o');$syftManifest=Join-Path $cache 'syft_1.27.1_checksums.txt';$syftArchive=Join-Path $cache 'syft_1.27.1_windows_amd64.zip';$syftDir=Join-Path $tools 'syft';New-Item -ItemType Directory -Force -Path $syftDir|Out-Null
+          try{$mResponse=Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/anchore/syft/releases/download/v1.27.1/syft_1.27.1_checksums.txt' -OutFile $syftManifest;$aResponse=Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/anchore/syft/releases/download/v1.27.1/syft_1.27.1_windows_amd64.zip' -OutFile $syftArchive;$downloadOK=$true}catch{'download_failed_without_retaining_headers_or_redirect_urls'|Set-Content (Join-Path $evidence 'tools\syft\download.stderr.txt') -Encoding ascii;$downloadOK=$false}
+          [ordered]@{observed_at_utc=$start;completed_at_utc=[DateTime]::UtcNow.ToString('o');checksum_initial_url='https://github.com/anchore/syft/releases/download/v1.27.1/syft_1.27.1_checksums.txt';archive_initial_url='https://github.com/anchore/syft/releases/download/v1.27.1/syft_1.27.1_windows_amd64.zip';checksum_final_host=$(if($mResponse){$mResponse.BaseResponse.RequestMessage.RequestUri.Host}else{$null});archive_final_host=$(if($aResponse){$aResponse.BaseResponse.RequestMessage.RequestUri.Host}else{$null});checksum_bytes=$(if(Test-Path $syftManifest){(Get-Item $syftManifest).Length}else{0});archive_bytes=$(if(Test-Path $syftArchive){(Get-Item $syftArchive).Length}else{0});headers_retained=$false;query_retained=$false}|ConvertTo-Json|Set-Content (Join-Path $evidence 'tools\syft\download-facts.json') -Encoding utf8NoBOM
+          $syftOK = $downloadOK -and (Hash-Lower $syftArchive) -ceq '50ac4d381e58fb16a115a7458aa3f1ba48e54cecdb6a632417439bbc553bc6f7' -and (Select-String -LiteralPath $syftManifest -SimpleMatch '50ac4d381e58fb16a115a7458aa3f1ba48e54cecdb6a632417439bbc553bc6f7  syft_1.27.1_windows_amd64.zip' -Quiet)
+          $syft=Join-Path $syftDir 'syft.exe';if($syftOK){Add-Type -AssemblyName System.IO.Compression.FileSystem;$zip=[IO.Compression.ZipFile]::OpenRead($syftArchive);try{$entries=@($zip.Entries|Where-Object{$_.FullName -replace '\\','/' -eq 'syft.exe'});$bad=@($zip.Entries|Where-Object{$_.FullName -match '(^|/)[.][.](/|$)' -or [IO.Path]::IsPathRooted($_.FullName) -or ($_.Name -like '*.exe' -and $_.FullName -replace '\\','/' -ne 'syft.exe')});if($entries.Count -ne 1 -or $bad.Count -ne 0){$syftOK=$false}else{[IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0],$syft,$true)}}finally{$zip.Dispose()}}
+          if($syftOK){Record-PE $syft (Join-Path $evidence 'tools\syft\identity.json');Run-Captured 'version' (Join-Path $evidence 'tools\syft') $syft @('version')|Out-Null;Run-Captured 'help' (Join-Path $evidence 'tools\syft') $syft @('help')|Out-Null;Run-Captured 'config' (Join-Path $evidence 'tools\syft') $syft @('config')|Out-Null}
+          Add-Ledger 'syft_tool' $start $(if($syftOK){0}else{1}) $(if($syftOK){'PASS'}else{'UNKNOWN'}) 'fixed Syft v1.27.1 Windows archive verified before extraction/execution'
+
+          $token=[DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ');$sourceSbom=Join-Path $evidence "sbom\generated-$token-formal-candidate-source-module.cyclonedx-1.6.json";$binarySbom=Join-Path $evidence "sbom\generated-$token-formal-candidate-cli-windows-amd64.cyclonedx-1.6.json";$start=[DateTime]::UtcNow.ToString('o')
+          if($syftOK){$s1=Run-Captured 'source-sbom' (Join-Path $evidence 'sbom') $syft @('scan',"dir:$candidateProjection",'-o',"cyclonedx-json=$sourceSbom");$s2=$(if($binOK){Run-Captured 'binary-sbom' (Join-Path $evidence 'sbom') $syft @('scan',"file:$binary",'-o',"cyclonedx-json=$binarySbom")}else{127})}else{$s1=127;$s2=127};$sbomOK = $s1 -eq 0 -and $s2 -eq 0 -and (Test-Path $sourceSbom) -and (Test-Path $binarySbom);Add-Ledger 'sbom_generation' $start $(if($sbomOK){0}else{1}) $(if($sbomOK){'PASS'}else{'UNKNOWN'}) 'source scans only task-local exact 38-file projection; carrier tooling excluded; historical envelopes untouched'
+
+          foreach($textFile in Get-ChildItem $evidence -Recurse -File | Where-Object {$_.Extension -in '.txt','.log','.json','.tsv'}){$content=Get-Content -LiteralPath $textFile.FullName -Raw -ErrorAction SilentlyContinue;if($null -ne $content){$content=$content -replace [regex]::Escape($env:RUNNER_TEMP),'<runner-temp>';$content=$content -replace [regex]::Escape($env:GITHUB_WORKSPACE),'<workspace>';[IO.File]::WriteAllText($textFile.FullName,$content,[Text.UTF8Encoding]::new($false))}}
+
+          $schemaDir=Join-Path $tools 'cyclonedx-1.6';New-Item -ItemType Directory -Force -Path $schemaDir|Out-Null;$schemaObjects=[ordered]@{
+            'bom-1.6.schema.json'=@('https://raw.githubusercontent.com/CycloneDX/specification/55343ba19dee1785acf1ce9191540d5fd7b590db/schema/bom-1.6.schema.json','c451a6222fe92463654a3fbc82eb50b29be9abaa01b53ceb631bf13f59ecb940',258298)
+            'jsf-0.82.schema.json'=@('https://raw.githubusercontent.com/CycloneDX/specification/55343ba19dee1785acf1ce9191540d5fd7b590db/schema/jsf-0.82.schema.json','75430715d47de9c8167557ea27b55655595e02377a5edf767d50655862b59c3a',8298)
+            'spdx.schema.json'=@('https://raw.githubusercontent.com/CycloneDX/specification/55343ba19dee1785acf1ce9191540d5fd7b590db/schema/spdx.schema.json','ff2696d5b2feb10a96f37387ef22026adba1ad63f9223ec60e1ac51031d66bd9',14981)
+          };$start=[DateTime]::UtcNow.ToString('o');$schemaOK=$true;foreach($name in $schemaObjects.Keys){$p=Join-Path $schemaDir $name;try{Invoke-WebRequest -UseBasicParsing -Uri $schemaObjects[$name][0] -OutFile $p}catch{$schemaOK=$false};$i=Get-Item $p -ErrorAction SilentlyContinue;$schemaOK = $schemaOK -and $i -and $i.Length -eq $schemaObjects[$name][2] -and (Hash-Lower $p) -ceq $schemaObjects[$name][1]}
+          if($validatorOK -and $sbomOK -and $schemaOK){$validator=Join-Path $tools 'validate_sbom.py';@'
+          import json, pathlib, sys
+          from jsonschema.validators import validator_for
+          from referencing import Registry, Resource
+          sd=pathlib.Path(sys.argv[1]); docs=[]
+          for p in sorted(sd.glob('*.schema.json')): docs.append(json.loads(p.read_text(encoding='utf-8')))
+          def reject(uri): raise RuntimeError('OFFLINE_RESOLVER_REJECTED_HTTP_HTTPS:'+uri)
+          reg=Registry(retrieve=reject)
+          for d in docs: reg=reg.with_resource(d['$id'],Resource.from_contents(d))
+          root=next(d for d in docs if d['$id']=='http://cyclonedx.org/schema/bom-1.6.schema.json')
+          cls=validator_for(root); cls.check_schema(root)
+          results=[]
+          for arg in sys.argv[2:]:
+            inst=json.loads(pathlib.Path(arg).read_text(encoding='utf-8-sig'))
+            assert inst.get('bomFormat')=='CycloneDX' and inst.get('specVersion')=='1.6'
+            cls(root,registry=reg).validate(inst); results.append({'file':pathlib.Path(arg).name,'status':'PASS'})
+          print(json.dumps({'schema_check':'PASS','network_resolver':'REJECT_HTTP_HTTPS','instances':results},indent=2))
+          '@ -replace '(?m)^          ',''|Set-Content $validator -Encoding utf8NoBOM;& $vpy $validator $schemaDir $sourceSbom 1>(Join-Path $evidence 'validation\source-schema-validation.json') 2>(Join-Path $evidence 'validation\source-schema-validation.stderr.txt');$sourceValidation=$LASTEXITCODE;& $vpy $validator $schemaDir $binarySbom 1>(Join-Path $evidence 'validation\binary-schema-validation.json') 2>(Join-Path $evidence 'validation\binary-schema-validation.stderr.txt');$binaryValidation=$LASTEXITCODE;$validationOK = $sourceValidation -eq 0 -and $binaryValidation -eq 0}else{$validationOK=$false}
+          Add-Ledger 'cyclonedx_schema_validation' $start $(if($validationOK){0}else{1}) $(if($validationOK){'PASS'}else{'FAIL'}) 'accepted three-file CycloneDX 1.6 closure; validation registry rejects all retrieval'
+
+          $start=[DateTime]::UtcNow.ToString('o');$reconcileOK = $validationOK -and $ok -and $binOK
+          $sourceHas=$false;$binaryHas=$false;if($reconcileOK){try{$srcDoc=Get-Content $sourceSbom -Raw|ConvertFrom-Json;$binDoc=Get-Content $binarySbom -Raw|ConvertFrom-Json;$dep='github.com/go-json-experiment/json';$sourceHas=(($srcDoc.components|ConvertTo-Json -Depth 20) -match [regex]::Escape($dep));$binaryHas=(($binDoc.components|ConvertTo-Json -Depth 20) -match [regex]::Escape($dep));$reconcileOK = $sourceHas -and -not $binaryHas}catch{$reconcileOK=$false}}
+          [ordered]@{candidate_38_file_binding=$ok;source_expected_dependency=$sourceHas;binary_expected_dependency_absent=(-not$binaryHas);binary_sha256=$(if($binOK){Hash-Lower $binary}else{$null});generated_sbom_is_not_release=$true;zero_findings_promoted_to_no_vulnerabilities=$false;status=$(if($reconcileOK){'PASS'}else{'FAIL'})}|ConvertTo-Json|Set-Content (Join-Path $evidence 'reconciliation\summary.json') -Encoding utf8NoBOM
+          Add-Ledger 'full_reconciliation' $start $(if($reconcileOK){0}else{1}) $(if($reconcileOK){'PASS'}else{'FAIL'}) 'source/facade dependency versus current CLI no-production-caller expected difference'
+          [ordered]@{observed_at_utc=[DateTime]::UtcNow.ToString('o');database='https://vuln.go.dev';aggregate_valid_through=$null;zero_findings_claimed=$false;artifact_is_release=$false}|ConvertTo-Json|Set-Content (Join-Path $evidence 'freshness\record.json') -Encoding utf8NoBOM
+
+          $start=[DateTime]::UtcNow.ToString('o');$patterns='authorization\s*:|bearer\s+[A-Za-z0-9._-]+|github_pat_|ghp_[A-Za-z0-9]+|cookie\s*:|password\s*=|[?&](sig|jwt|token)=';$hits=Get-ChildItem $evidence -Recurse -File|Where-Object{$_.FullName -notlike '*\hygiene\*' -and $_.Name -ne 'syncloom-formal-candidate-windows-security-sbom.yml'}|Select-String -Pattern $patterns -CaseSensitive:$false -ErrorAction SilentlyContinue;$hygieneOK=@($hits).Count -eq 0;[ordered]@{status=$(if($hygieneOK){'NO_MATCH'}else{'BLOCKED_PATTERN_MATCH'});matched_values_retained=$false;full_environment_retained=$false;private_E_path_retained=$false}|ConvertTo-Json|Set-Content (Join-Path $evidence 'hygiene\result.json') -Encoding utf8NoBOM;Add-Ledger 'hygiene' $start $(if($hygieneOK){0}else{1}) $(if($hygieneOK){'PASS'}else{'FAIL'}) 'sensitive match values never retained'
+
+          $mandatory=@('clone_identity','candidate_binding','carrier_wheels','go_identity','go-mod-verify','go-test','go-vet','govulncheck_tool','real_cli_build','govulncheck_module','govulncheck_candidate-source','govulncheck_facade','govulncheck_cli-source','govulncheck_cli-binary','offline_validator','syft_tool','sbom_generation','cyclonedx_schema_validation','full_reconciliation','hygiene');$rows=Import-Csv -Delimiter "`t" -LiteralPath $ledger;$failed=@($mandatory|Where-Object{$n=$_;$r=@($rows|Where-Object step -eq $n);$r.Count -ne 1 -or $r[0].status -ne 'PASS'});$overall = $failed.Count -eq 0
+          [ordered]@{overall=$(if($overall){'PASS'}else{'FAIL'});mandatory_items=$mandatory;non_pass=$failed;artifact_is_release=$false;gate_claim=$(if($overall){'all mandatory runner ledger items PASS'}else{'PARTIAL/BLOCKED/UNKNOWN; no promotion'})}|ConvertTo-Json -Depth 5|Set-Content (Join-Path $evidence 'ledger\final-status.json') -Encoding utf8NoBOM
+          "manifest_self_excluded=true`r`nverification=performed in memory immediately after final write`r`n"|Set-Content (Join-Path $evidence 'manifest\verification-procedure.txt') -Encoding ascii
+          $size=(Get-ChildItem $evidence -Recurse -File|Measure-Object Length -Sum).Sum;if($size -ge 100MB){throw 'Evidence exceeds hard 100 MiB pre-upload ceiling'}
+          $manifest=Join-Path $evidence 'manifest\evidence-files-sha256.txt';$items=Get-ChildItem $evidence -Recurse -File|Where-Object{$_.FullName -ne $manifest}|Sort-Object FullName;$lines=@();foreach($i in $items){$rel=$i.FullName.Substring($evidence.Length+1).Replace('\','/');$lines+="$(Hash-Lower $i.FullName)  $($i.Length)  $rel"};[IO.File]::WriteAllText($manifest,($lines-join"`r`n")+"`r`n",[Text.UTF8Encoding]::new($false));$verify=$true;foreach($line in Get-Content $manifest){if($line -notmatch '^([0-9a-f]{64})  ([0-9]+)  (.+)$'){$verify=$false;continue};$p=Join-Path $evidence ($Matches[3].Replace('/','\'));$i=Get-Item $p -ErrorAction SilentlyContinue;$verify = $verify -and $i -and $i.Length -eq [int64]$Matches[2] -and (Hash-Lower $p) -ceq $Matches[1]};if(!$verify){throw 'Final self-excluding evidence manifest verification failed'}
+
+      - name: Upload single controlled evidence artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: syncloom-formal-candidate-windows-security-sbom-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/syncloom-formal-candidate-windows-security-sbom-evidence
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Enforce mandatory ledger after upload
+        if: always()
+        run: |
+          $status=Join-Path $env:RUNNER_TEMP 'syncloom-formal-candidate-windows-security-sbom-evidence\ledger\final-status.json'
+          if(!(Test-Path -LiteralPath $status)){throw 'Missing final ledger'}
+          $result=Get-Content -LiteralPath $status -Raw|ConvertFrom-Json
+          if($result.overall -cne 'PASS'){throw "Mandatory ledger did not PASS: $($result.non_pass -join ', ')"}

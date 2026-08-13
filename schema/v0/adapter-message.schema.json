@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:syncloom:schema:v0:adapter-message",
+  "title": "SyncLoom adapter protocol v0 message",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["protocolVersion", "messageType", "requestId"],
+  "properties": {
+    "protocolVersion": { "const": "v0" },
+    "messageType": { "enum": ["request", "response", "error"] },
+    "requestId": { "type": "string", "minLength": 1 },
+    "method": { "enum": ["handshake", "scan", "read", "write", "delete", "verify"] },
+    "payload": { "$ref": "#/$defs/payload" },
+    "error": { "$ref": "#/$defs/error" },
+    "extensions": { "$ref": "#/$defs/extensions" }
+  },
+  "oneOf": [
+    { "properties": { "messageType": { "const": "request" } }, "required": ["method", "payload"], "not": { "required": ["error"] } },
+    { "properties": { "messageType": { "const": "response" } }, "required": ["payload"], "not": { "anyOf": [{ "required": ["method"] }, { "required": ["error"] }] } },
+    { "properties": { "messageType": { "const": "error" } }, "required": ["error"], "not": { "anyOf": [{ "required": ["method"] }, { "required": ["payload"] }] } }
+  ],
+  "$defs": {
+    "payload": {
+      "$comment": "The request/response envelope is frozen in T2. Method-specific payload members remain provisional until T4 and may only be promoted through a later protocol freeze.",
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "implementationVersion": { "type": "string", "minLength": 1 },
+        "endpointKind": { "type": "string", "minLength": 1 },
+        "capabilities": { "type": "array", "items": { "enum": ["scan", "read", "write", "delete", "hash", "verify", "atomic-rename", "conditional-write"] }, "uniqueItems": true },
+        "maxMessageBytes": { "type": "integer", "minimum": 1 },
+        "maxContentBytes": { "type": "integer", "minimum": 1 },
+        "hashAlgorithms": { "type": "array", "items": { "const": "sha256" }, "uniqueItems": true },
+        "consistency": { "type": "string", "minLength": 1 },
+        "operationId": { "type": "string", "minLength": 1 },
+        "path": { "type": "string", "minLength": 1, "pattern": "^(?:[^./\\\\][^/\\\\]*|\\.[^./\\\\][^/\\\\]*|\\.\\.[^/\\\\]+)(?:/(?:[^./\\\\][^/\\\\]*|\\.[^./\\\\][^/\\\\]*|\\.\\.[^/\\\\]+))*$" },
+        "expectedKind": { "enum": ["absent", "file", "directory"] },
+        "expectedHash": { "$ref": "#/$defs/hash" },
+        "targetHash": { "$ref": "#/$defs/hash" },
+        "contentRef": { "type": "string", "minLength": 1 },
+        "verified": { "type": "boolean" },
+        "extensions": { "$ref": "#/$defs/extensions" }
+      }
+    },
+    "error": {
+      "type": "object", "additionalProperties": false,
+      "required": ["code", "message", "temporary"],
+      "properties": {
+        "code": { "enum": ["invalid-request", "unsupported", "precondition-failed", "provider-temporary", "provider-permanent", "protocol-failure"] },
+        "message": { "type": "string", "minLength": 1 },
+        "temporary": { "type": "boolean" },
+        "extensions": { "$ref": "#/$defs/extensions" }
+      },
+      "allOf": [
+        { "if": { "properties": { "code": { "const": "provider-temporary" } } }, "then": { "properties": { "temporary": { "const": true } } }, "else": { "properties": { "temporary": { "const": false } } } }
+      ]
+    },
+    "hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "extensions": { "type": "object", "additionalProperties": true }
+  }
+}

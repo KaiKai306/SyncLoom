@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:syncloom:schema:v0:cli-result",
+  "title": "SyncLoom v0 CLI machine result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "command", "success", "exitCode"],
+  "properties": {
+    "schemaVersion": { "const": "v0" },
+    "command": { "enum": ["version", "plan", "apply", "verify"] },
+    "success": { "type": "boolean" },
+    "exitCode": { "enum": [0, 2, 3, 4, 5, 6, 7, 8] },
+    "blocked": { "type": "boolean" },
+    "result": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "changesetId": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "receiptId": { "type": "string", "minLength": 1 },
+        "status": { "type": "string", "minLength": 1 },
+        "extensions": { "$ref": "#/$defs/extensions" }
+      }
+    },
+    "error": {
+      "type": "object", "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "enum": ["invalid-arguments", "incompatible-version", "approval-required", "plan-blocked", "state-drift", "adapter-failure", "partial-or-verification-failed", "internal-error"] },
+        "message": { "type": "string", "minLength": 1 },
+        "extensions": { "$ref": "#/$defs/extensions" }
+      }
+    },
+    "versions": {
+      "type": "object", "additionalProperties": false,
+      "required": ["program", "schema", "adapterProtocol"],
+      "properties": {
+        "program": { "type": "string", "minLength": 1 },
+        "schema": { "const": "v0" },
+        "adapterProtocol": { "const": "v0" },
+        "extensions": { "$ref": "#/$defs/extensions" }
+      }
+    },
+    "extensions": { "$ref": "#/$defs/extensions" }
+  },
+  "oneOf": [
+    {
+      "properties": { "command": { "const": "version" }, "success": { "const": true }, "exitCode": { "const": 0 } },
+      "required": ["versions"],
+      "not": { "anyOf": [{ "required": ["blocked"] }, { "required": ["result"] }, { "required": ["error"] }] }
+    },
+    {
+      "properties": { "command": { "const": "plan" }, "success": { "const": true }, "exitCode": { "const": 0 } },
+      "required": ["blocked", "result"],
+      "not": { "anyOf": [{ "required": ["error"] }, { "required": ["versions"] }] },
+      "allOf": [{ "properties": { "result": { "required": ["changesetId"], "not": { "anyOf": [{ "required": ["receiptId"] }, { "required": ["status"] }] } } } }]
+    },
+    {
+      "properties": { "command": { "const": "apply" }, "success": { "const": true }, "exitCode": { "const": 0 }, "result": { "required": ["receiptId", "status"], "properties": { "status": { "const": "succeeded" } }, "not": { "required": ["changesetId"] } } },
+      "required": ["result"],
+      "not": { "anyOf": [{ "required": ["blocked"] }, { "required": ["error"] }, { "required": ["versions"] }] }
+    },
+    {
+      "properties": { "command": { "const": "verify" }, "success": { "const": true }, "exitCode": { "const": 0 }, "result": { "required": ["status"], "properties": { "status": { "const": "verified" } }, "not": { "anyOf": [{ "required": ["changesetId"] }, { "required": ["receiptId"] }] } } },
+      "required": ["result"],
+      "not": { "anyOf": [{ "required": ["blocked"] }, { "required": ["error"] }, { "required": ["versions"] }] }
+    },
+    {
+      "properties": { "success": { "const": false }, "exitCode": { "enum": [2, 3, 4, 5, 6, 7, 8] } },
+      "required": ["error"],
+      "not": { "anyOf": [{ "required": ["blocked"] }, { "required": ["result"] }, { "required": ["versions"] }] }
+    }
+  ],
+  "allOf": [
+    { "if": { "properties": { "error": { "properties": { "code": { "const": "invalid-arguments" } }, "required": ["code"] } }, "required": ["error"] }, "then": { "properties": { "exitCode": { "const": 2 } } } },
+    { "if": { "properties": { "error": { "properties": { "code": { "const": "incompatible-version" } }, "required": ["code"] } }, "required": ["error"] }, "then": { "properties": { "exitCode": { "const": 3 } } } },
+    { "if": { "properties": { "error": { "properties": { "code": { "enum": ["approval-required", "plan-blocked"] } }, "required": ["code"] } }, "required": ["error"] }, "then": { "properties": { "exitCode": { "const": 4 } } } },
+    { "if": { "properties": { "error": { "properties": { "code": { "const": "state-drift" } }, "required": ["code"] } }, "required": ["error"] }, "then": { "properties": { "exitCode": { "const": 5 } } } },
+    { "if": { "properties": { "error": { "properties": { "code": { "const": "adapter-failure" } }, "required": ["code"] } }, "required": ["error"] }, "then": { "properties": { "exitCode": { "const": 6 } } } },
+    { "if": { "properties": { "error": { "properties": { "code": { "const": "partial-or-verification-failed" } }, "required": ["code"] } }, "required": ["error"] }, "then": { "properties": { "exitCode": { "const": 7 } } } },
+    { "if": { "properties": { "error": { "properties": { "code": { "const": "internal-error" } }, "required": ["code"] } }, "required": ["error"] }, "then": { "properties": { "exitCode": { "const": 8 } } } }
+  ],
+  "$defs": { "extensions": { "type": "object", "additionalProperties": true } }
+}

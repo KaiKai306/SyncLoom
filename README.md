@@ -10,9 +10,17 @@ It is designed for workflows where both sides may change independently and where
 
 ## Project status
 
-SyncLoom is currently in the **pre-alpha design stage**. Go has been selected for the core and CLI; the public contracts, package layout, and first executable release are still being defined.
+SyncLoom is currently in the **pre-alpha source-candidate stage**. Go 1.26 is used for the core and CLI; the v0 public contracts and package layout are experimental and remain subject to breaking changes.
 
 There is no installable release yet. Early versions will be published openly as the project evolves; they should not be treated as production-ready until explicitly stated.
+
+### Experimental JSON dependency
+
+The v0.1 A-Preview candidate has selected, behind an internal facade, the experimental `github.com/go-json-experiment/json` object pinned at `v0.0.0-20260623181947-01eb4420fa68` (commit `01eb4420fa68cc49437c0f7b50647364cb2bae38`). Upstream explicitly warns that publicly available modules should not depend on this experimental module. Exact pinning, facade isolation, and tests do not erase that warning. Upstream stability/support and SyncLoom continuous maintenance, fixed response time, or successful repair are not guaranteed. SyncLoom owns the durable identity semantics and formal vectors and can freeze, disable, replace, migrate, or retire this internal implementation.
+
+For every future Preview release, release/security evidence is current for at most 30 consecutive days and official upstream signals for at most 56 consecutive days; a material event may invalidate either earlier. Every such release must carry a static `valid_through`. After it expires, without a newer attributable project record, treat that release line as **FROZEN / STATUS NOT CURRENT**, not `ACTIVE-PREVIEW`.
+
+This candidate is unreleased and therefore has no release-bound `valid_through`. Its state remains **SELECTED-PENDING-GATES**: candidate-bound security/SBOM/distribution review and native Linux/real-macOS parity are not accepted. See [the dependency disclosure](docs/experimental-dependency.md), [ADR 0002](docs/adr/0002-route-a1-changeset-identity.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## Technology direction
 
@@ -22,7 +30,7 @@ There is no installable release yet. Early versions will be published openly as 
 - **Git and cloud transport:** compose mature Git tooling and a controlled rclone integration rather than rebuilding transport protocols.
 - **Other languages:** future SDKs may wrap the public contracts and process interface, but must not reimplement synchronization decisions.
 
-Exact Go, schema, and protocol versions will be frozen with the first source milestone.
+The current source candidate uses Go 1.26, schema v0, and adapter protocol v0.
 
 ## What SyncLoom is for
 
@@ -114,4 +122,4 @@ Until then, please treat the repository as an evolving design and implementation
 
 ## License
 
-SyncLoom is planned to use the **Apache License 2.0**. The license file will be added before the first source release; until then, no license grant should be inferred from this repository.
+SyncLoom is licensed under the **Apache License 2.0**. See [LICENSE](LICENSE). There is still no installable release.

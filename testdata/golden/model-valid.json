@@ -1,0 +1,31 @@
+{
+  "config": {
+    "schemaVersion": "v0",
+    "endpoints": {
+      "left": { "id": "left-fixture", "kind": "filesystem", "root": "fixture-left" },
+      "right": { "id": "right-fixture", "kind": "filesystem", "root": "fixture-right" }
+    },
+    "state": { "location": "fixture-state" },
+    "safety": { "maxDeleteCount": 0, "maxDeletePercent": 0, "followLinks": false }
+  },
+  "baseline": {
+    "schemaVersion": "v0", "baselineId": "base-001",
+    "endpoints": {
+      "left": { "id": "left-fixture", "kind": "filesystem", "rootFingerprint": "root-left" },
+      "right": { "id": "right-fixture", "kind": "filesystem", "rootFingerprint": "root-right" }
+    },
+    "entries": [{ "path": "notes/example.md", "kind": "file", "contentHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "size": 8, "mimeHint": "text/markdown", "references": ["media/pixel.png"] }]
+  },
+  "changeset": {
+    "schemaVersion": "v0", "changesetId": "sha256:0000000000000000000000000000000000000000000000000000000000000000", "baselineId": "base-001",
+    "preconditions": { "left": { "endpointId": "left-fixture", "snapshotId": "snap-left" }, "right": { "endpointId": "right-fixture", "snapshotId": "snap-right" } },
+    "operations": [], "conflicts": [], "blockers": [], "blocked": false,
+    "mediaImpacts": [{ "mediaPath": "media/pixel.png", "mimeHint": "image/png", "referencedBy": ["notes/example.md"] }]
+  },
+  "receipt": {
+    "schemaVersion": "v0", "receiptId": "receipt-001", "changesetId": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    "status": "succeeded", "operationResults": [], "verification": { "status": "passed" }, "baselineCommitted": true
+  },
+  "adapterMessage": { "protocolVersion": "v0", "messageType": "request", "requestId": "request-001", "method": "scan", "payload": {} },
+  "cliResult": { "schemaVersion": "v0", "command": "version", "success": true, "exitCode": 0, "versions": { "program": "0.1.0-pre-alpha", "schema": "v0", "adapterProtocol": "v0" } }
+}

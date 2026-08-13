@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:syncloom:schema:v0:baseline",
+  "title": "SyncLoom v0 shared baseline",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "baselineId", "endpoints", "entries"],
+  "properties": {
+    "schemaVersion": { "const": "v0" },
+    "baselineId": { "type": "string", "minLength": 1 },
+    "endpoints": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["left", "right"],
+      "properties": {
+        "left": { "$ref": "#/$defs/endpointIdentity" },
+        "right": { "$ref": "#/$defs/endpointIdentity" }
+      }
+    },
+    "entries": { "type": "array", "items": { "$ref": "#/$defs/entry" } },
+    "extensions": { "$ref": "#/$defs/extensions" }
+  },
+  "$defs": {
+    "endpointIdentity": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "kind", "rootFingerprint"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "kind": { "type": "string", "minLength": 1 },
+        "rootFingerprint": { "type": "string", "minLength": 1 },
+        "extensions": { "$ref": "#/$defs/extensions" }
+      }
+    },
+    "entry": {
+      "type": "object", "additionalProperties": false,
+      "required": ["path", "kind"],
+      "properties": {
+        "path": { "$ref": "#/$defs/path" },
+        "kind": { "enum": ["file", "directory"] },
+        "contentHash": { "$ref": "#/$defs/hash" },
+        "size": { "type": "integer", "minimum": 0 },
+        "mimeHint": { "type": "string" },
+        "references": { "type": "array", "items": { "$ref": "#/$defs/path" }, "uniqueItems": true },
+        "extensions": { "$ref": "#/$defs/extensions" }
+      },
+      "allOf": [
+        { "if": { "properties": { "kind": { "const": "file" } } }, "then": { "required": ["contentHash", "size"] } },
+        { "if": { "properties": { "kind": { "const": "directory" } } }, "then": { "not": { "anyOf": [{ "required": ["contentHash"] }, { "required": ["size"] }, { "required": ["mimeHint"] }, { "required": ["references"] }] } } }
+      ]
+    },
+    "path": { "type": "string", "minLength": 1, "pattern": "^(?:[^./\\\\][^/\\\\]*|\\.[^./\\\\][^/\\\\]*|\\.\\.[^/\\\\]+)(?:/(?:[^./\\\\][^/\\\\]*|\\.[^./\\\\][^/\\\\]*|\\.\\.[^/\\\\]+))*$" },
+    "hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "extensions": { "type": "object", "additionalProperties": true }
+  }
+}

@@ -1,0 +1,103 @@
+{
+  "fixtureVersion": "v0",
+  "defaults": {
+    "config": { "maxDeleteCount": 0, "maxDeletePercent": 0, "followLinks": false },
+    "endpoints": { "left": "left-fixture", "right": "right-fixture" }
+  },
+  "scenarios": [
+    {
+      "name": "left-add",
+      "baseline": [], "left": [{ "path": "notes/alpha.md", "kind": "file", "hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }], "right": [],
+      "expected": { "classification": "left-added", "action": "write-right", "blocked": false }
+    },
+    {
+      "name": "right-add",
+      "baseline": [], "left": [], "right": [{ "path": "notes/beta.md", "kind": "file", "hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }],
+      "expected": { "classification": "right-added", "action": "write-left", "blocked": false }
+    },
+    {
+      "name": "single-side-modify",
+      "baseline": [{ "path": "notes/shared.md", "kind": "file", "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111" }],
+      "left": [{ "path": "notes/shared.md", "kind": "file", "hash": "sha256:2222222222222222222222222222222222222222222222222222222222222222" }],
+      "right": [{ "path": "notes/shared.md", "kind": "file", "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111" }],
+      "expected": { "classification": "left-modified", "action": "write-right", "blocked": false }
+    },
+    {
+      "name": "both-same-content",
+      "baseline": [{ "path": "data/item.json", "kind": "file", "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111" }],
+      "left": [{ "path": "data/item.json", "kind": "file", "hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333" }],
+      "right": [{ "path": "data/item.json", "kind": "file", "hash": "sha256:3333333333333333333333333333333333333333333333333333333333333333" }],
+      "expected": { "classification": "both-same", "action": "none", "blocked": false }
+    },
+    {
+      "name": "text-diverged",
+      "baseline": [{ "path": "notes/conflict.md", "kind": "file", "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111" }],
+      "left": [{ "path": "notes/conflict.md", "kind": "file", "hash": "sha256:4444444444444444444444444444444444444444444444444444444444444444" }],
+      "right": [{ "path": "notes/conflict.md", "kind": "file", "hash": "sha256:5555555555555555555555555555555555555555555555555555555555555555" }],
+      "expected": { "classification": "text-diverged", "action": "conflict", "blocked": true }
+    },
+    {
+      "name": "binary-both-changed-keep-both",
+      "baseline": [{ "path": "media/pixel.png", "kind": "file", "hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111" }],
+      "left": [{ "path": "media/pixel.png", "kind": "file", "hash": "sha256:6666666666666666666666666666666666666666666666666666666666666666", "mimeHint": "image/png" }],
+      "right": [{ "path": "media/pixel.png", "kind": "file", "hash": "sha256:7777777777777777777777777777777777777777777777777777777777777777", "mimeHint": "application/octet-stream" }],
+      "expected": { "classification": "binary-diverged", "action": "keep-both", "blocked": false, "mimeAffectsId": false }
+    },
+    {
+      "name": "single-side-delete",
+      "config": { "maxDeleteCount": 1, "maxDeletePercent": 100, "followLinks": false },
+      "baseline": [{ "path": "obsolete.txt", "kind": "file", "hash": "sha256:8888888888888888888888888888888888888888888888888888888888888888" }],
+      "left": [], "right": [{ "path": "obsolete.txt", "kind": "file", "hash": "sha256:8888888888888888888888888888888888888888888888888888888888888888" }],
+      "expected": { "classification": "left-deleted", "action": "delete-right", "blocked": false, "requiresDeletionEvidence": true }
+    },
+    {
+      "name": "both-delete",
+      "baseline": [{ "path": "retired.txt", "kind": "file", "hash": "sha256:9999999999999999999999999999999999999999999999999999999999999999" }],
+      "left": [], "right": [],
+      "expected": { "classification": "both-deleted", "action": "none", "blocked": false }
+    },
+    {
+      "name": "delete-budget-blocked",
+      "baseline": [{ "path": "guarded.txt", "kind": "file", "hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }],
+      "left": [], "right": [{ "path": "guarded.txt", "kind": "file", "hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }],
+      "expected": { "classification": "left-deleted", "action": "delete-budget", "blocked": true }
+    },
+    {
+      "name": "file-directory-type-change",
+      "baseline": [{ "path": "catalog", "kind": "file", "hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }],
+      "left": [{ "path": "catalog", "kind": "directory" }],
+      "right": [{ "path": "catalog", "kind": "file", "hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }],
+      "expected": { "classification": "type-change", "action": "conflict", "blocked": true }
+    },
+    {
+      "name": "apply-precondition-drift",
+      "baseline": [], "left": [], "right": [],
+      "applyObservation": { "plannedSnapshotId": "snap-right-1", "actualSnapshotId": "snap-right-2" },
+      "expected": { "classification": "state-drift", "action": "replan", "blocked": true, "exitCode": 5 }
+    },
+    {
+      "name": "apply-retry",
+      "baseline": [], "left": [], "right": [],
+      "applyObservation": { "operationId": "op-repeat", "priorResult": "succeeded" },
+      "expected": { "classification": "replay", "action": "return-equivalent-success", "blocked": false, "additionalSideEffects": 0 }
+    },
+    {
+      "name": "readonly-normalization",
+      "baseline": [],
+      "left": [
+        { "path": "notes/readme.md", "kind": "file", "format": "markdown", "sourceBytesPreserved": true },
+        { "path": "data/object.json", "kind": "file", "format": "json", "sourceBytesPreserved": true },
+        { "path": "data/object.yaml", "kind": "file", "format": "yaml", "sourceBytesPreserved": true }
+      ],
+      "right": [],
+      "expected": { "classification": "normalization-observation", "action": "no-source-rewrite", "blocked": false }
+    },
+    {
+      "name": "media-reference-impact",
+      "baseline": [],
+      "left": [{ "path": "media/banner.png", "kind": "file", "hash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "referencedBy": ["notes/readme.md"] }],
+      "right": [],
+      "expected": { "classification": "media-impact", "action": "report-reference", "blocked": false, "referencedBy": ["notes/readme.md"] }
+    }
+  ]
+}

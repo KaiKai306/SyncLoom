@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:syncloom:schema:v0:config",
+  "title": "SyncLoom v0 configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "endpoints", "state", "safety"],
+  "properties": {
+    "schemaVersion": { "const": "v0" },
+    "endpoints": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["left", "right"],
+      "properties": {
+        "left": { "$ref": "#/$defs/endpoint" },
+        "right": { "$ref": "#/$defs/endpoint" }
+      }
+    },
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["location"],
+      "properties": {
+        "location": { "type": "string", "minLength": 1 },
+        "extensions": { "$ref": "#/$defs/extensions" }
+      }
+    },
+    "safety": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["maxDeleteCount", "maxDeletePercent", "followLinks"],
+      "properties": {
+        "maxDeleteCount": { "type": "integer", "minimum": 0 },
+        "maxDeletePercent": { "type": "number", "minimum": 0, "maximum": 100 },
+        "followLinks": { "const": false },
+        "extensions": { "$ref": "#/$defs/extensions" }
+      }
+    },
+    "extensions": { "$ref": "#/$defs/extensions" }
+  },
+  "$defs": {
+    "endpoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "root"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "kind": { "type": "string", "minLength": 1 },
+        "root": { "type": "string", "minLength": 1 },
+        "credentialRef": { "type": "string", "minLength": 1 },
+        "extensions": { "$ref": "#/$defs/extensions" }
+      }
+    },
+    "extensions": { "type": "object", "additionalProperties": true }
+  }
+}

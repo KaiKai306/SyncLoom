@@ -1,0 +1,67 @@
+{
+  "vectorVersion": "v0",
+  "status": "canonical-v0-rfc8785",
+  "identityProfile": "SyncLoom Route A1: validate, remove root changesetId and direct mediaImpacts item mimeHint, RFC 8785 canonicalize, SHA-256",
+  "validationScopes": {
+    "complete-changeset-validation": "The source is checked by the candidate strict model decoder and semantic changeset validator before identity.",
+    "raw-profile-projection": "The accepting callback intentionally isolates facade raw/profile/projection/JCS behavior; this is not a Schema or semantic acceptance claim."
+  },
+  "vectors": [
+    {
+      "name": "empty-plan", "validationScope": "complete-changeset-validation", "purpose": "Minimal valid unblocked changeset",
+      "sourceJson": "{\"schemaVersion\":\"v0\",\"changesetId\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"baselineId\":\"base-001\",\"preconditions\":{\"left\":{\"endpointId\":\"left\",\"snapshotId\":\"snap-left\"},\"right\":{\"endpointId\":\"right\",\"snapshotId\":\"snap-right\"}},\"operations\":[],\"conflicts\":[],\"blockers\":[],\"blocked\":false}",
+      "canonicalUtf8": "{\"baselineId\":\"base-001\",\"blocked\":false,\"blockers\":[],\"conflicts\":[],\"operations\":[],\"preconditions\":{\"left\":{\"endpointId\":\"left\",\"snapshotId\":\"snap-left\"},\"right\":{\"endpointId\":\"right\",\"snapshotId\":\"snap-right\"}},\"schemaVersion\":\"v0\"}",
+      "id": "sha256:b35cf9637a468d26c16516747c321d450952fc5a1307b582206159044827131c"
+    },
+    {
+      "name": "media-mime-png", "validationScope": "complete-changeset-validation", "equivalenceGroup": "direct-media-mime-excluded",
+      "sourceJson": "{\"schemaVersion\":\"v0\",\"changesetId\":\"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"baselineId\":\"base-media\",\"preconditions\":{\"left\":{\"endpointId\":\"left\",\"snapshotId\":\"snap-left\"},\"right\":{\"endpointId\":\"right\",\"snapshotId\":\"snap-right\"}},\"operations\":[],\"conflicts\":[],\"blockers\":[],\"blocked\":false,\"mediaImpacts\":[{\"mediaPath\":\"media/pixel.png\",\"mimeHint\":\"image/png\",\"referencedBy\":[\"notes/example.md\"]}]}",
+      "canonicalUtf8": "{\"baselineId\":\"base-media\",\"blocked\":false,\"blockers\":[],\"conflicts\":[],\"mediaImpacts\":[{\"mediaPath\":\"media/pixel.png\",\"referencedBy\":[\"notes/example.md\"]}],\"operations\":[],\"preconditions\":{\"left\":{\"endpointId\":\"left\",\"snapshotId\":\"snap-left\"},\"right\":{\"endpointId\":\"right\",\"snapshotId\":\"snap-right\"}},\"schemaVersion\":\"v0\"}",
+      "id": "sha256:e08967bc174211fa52aa2cb6cba0a10e6152037fca9f1772e2b2b68072e25c37"
+    },
+    {
+      "name": "media-mime-octet-stream", "validationScope": "complete-changeset-validation", "equivalenceGroup": "direct-media-mime-excluded",
+      "sourceJson": "{\"blocked\":false,\"blockers\":[],\"conflicts\":[],\"operations\":[],\"mediaImpacts\":[{\"referencedBy\":[\"notes/example.md\"],\"mimeHint\":\"application/octet-stream\",\"mediaPath\":\"media/pixel.png\"}],\"preconditions\":{\"right\":{\"snapshotId\":\"snap-right\",\"endpointId\":\"right\"},\"left\":{\"snapshotId\":\"snap-left\",\"endpointId\":\"left\"}},\"baselineId\":\"base-media\",\"changesetId\":\"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"schemaVersion\":\"v0\"}",
+      "canonicalUtf8": "{\"baselineId\":\"base-media\",\"blocked\":false,\"blockers\":[],\"conflicts\":[],\"mediaImpacts\":[{\"mediaPath\":\"media/pixel.png\",\"referencedBy\":[\"notes/example.md\"]}],\"operations\":[],\"preconditions\":{\"left\":{\"endpointId\":\"left\",\"snapshotId\":\"snap-left\"},\"right\":{\"endpointId\":\"right\",\"snapshotId\":\"snap-right\"}},\"schemaVersion\":\"v0\"}",
+      "id": "sha256:e08967bc174211fa52aa2cb6cba0a10e6152037fca9f1772e2b2b68072e25c37"
+    },
+    {
+      "name": "fixed-projection-scope", "validationScope": "complete-changeset-validation", "purpose": "Only root changesetId and direct media item mimeHint are removed",
+      "sourceJson": "{\"schemaVersion\":\"v0\",\"changesetId\":\"sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"baselineId\":\"base\",\"preconditions\":{\"right\":{\"snapshotId\":\"r\",\"endpointId\":\"right\"},\"left\":{\"endpointId\":\"left\",\"snapshotId\":\"l\"}},\"operations\":[],\"conflicts\":[],\"blockers\":[],\"blocked\":false,\"mediaImpacts\":[{\"mimeHint\":\"image/png\",\"mediaPath\":\"media/a.png\",\"referencedBy\":[],\"extensions\":{\"mimeHint\":\"kept\"}}],\"extensions\":{\"changesetId\":\"kept\",\"mimeHint\":\"kept\",\"nested\":{\"changesetId\":\"kept\"}}}",
+      "canonicalUtf8": "{\"baselineId\":\"base\",\"blocked\":false,\"blockers\":[],\"conflicts\":[],\"extensions\":{\"changesetId\":\"kept\",\"mimeHint\":\"kept\",\"nested\":{\"changesetId\":\"kept\"}},\"mediaImpacts\":[{\"extensions\":{\"mimeHint\":\"kept\"},\"mediaPath\":\"media/a.png\",\"referencedBy\":[]}],\"operations\":[],\"preconditions\":{\"left\":{\"endpointId\":\"left\",\"snapshotId\":\"l\"},\"right\":{\"endpointId\":\"right\",\"snapshotId\":\"r\"}},\"schemaVersion\":\"v0\"}",
+      "id": "sha256:2e674222eae6bcd2a8c91fb1092083aefe00a68e5c5bb9914e8630696805ef0b"
+    },
+    {"name":"valid-surrogate-pair","validationScope":"raw-profile-projection","sourceJson":"{\"x\":\"\\uD83D\\uDE00\"}","canonicalUtf8":"{\"x\":\"😀\"}","id":"sha256:c10cb8a0c573e0eafbed00d33a65f0a83da0cb03445908aed65f7deecc63019e"},
+    {"name":"utf16-property-order","validationScope":"raw-profile-projection","sourceJson":"{\"\\uE000\":1,\"\\uD801\\uDC00\":2}","canonicalUtf8":"{\"𐐀\":2,\"\":1}","id":"sha256:0220e0115d7b75c4a0c561277df420511b24881a1ce942007d2f16fbbf66adbb"},
+    {"name":"safe-integer-positive","validationScope":"raw-profile-projection","sourceJson":"{\"n\":9007199254740991}","canonicalUtf8":"{\"n\":9007199254740991}","id":"sha256:e1da48c6a6089f06ecb4e0a2259e658e3786b2420f52baccdf929ec6460d7b41"},
+    {"name":"safe-integer-negative","validationScope":"raw-profile-projection","sourceJson":"{\"n\":-9007199254740991}","canonicalUtf8":"{\"n\":-9007199254740991}","id":"sha256:d49d713821fc149f81ef6ca8054beeba696f5da052f0ab3e2d773808c5a9d625"},
+    {"name":"finite-non-integral","validationScope":"raw-profile-projection","sourceJson":"{\"n\":333333333.33333329}","canonicalUtf8":"{\"n\":333333333.3333333}","id":"sha256:8e1aa496328ac7acbd045b34464ae11d72d8b525c355b85099382ffcb499143b"},
+    {"name":"rfc-number-formatting","validationScope":"raw-profile-projection","sourceJson":"{\"small\":1e-7,\"n\":1e-6}","canonicalUtf8":"{\"n\":0.000001,\"small\":1e-7}","id":"sha256:985be14cbc63d87a6e833769a216bab32e4b159fb36ec88128a93a59f6e496e3"},
+    {"name":"zero-exponent-a","validationScope":"raw-profile-projection","equivalenceGroup":"zero-spellings","sourceJson":"{\"n\":-0.000E+999}","canonicalUtf8":"{\"n\":0}","id":"sha256:f3013f933b9fb80ab6d995e7ad9da36f683837ba1d81e950c943d40111eac2f0"},
+    {"name":"zero-exponent-b","validationScope":"raw-profile-projection","equivalenceGroup":"zero-spellings","sourceJson":"{\"n\":0e-999}","canonicalUtf8":"{\"n\":0}","id":"sha256:f3013f933b9fb80ab6d995e7ad9da36f683837ba1d81e950c943d40111eac2f0"},
+    {"name":"field-absent","validationScope":"raw-profile-projection","sourceJson":"{}","canonicalUtf8":"{}","id":"sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"},
+    {"name":"field-null","validationScope":"raw-profile-projection","sourceJson":"{\"x\":null}","canonicalUtf8":"{\"x\":null}","id":"sha256:c6b8df5aba33a39cbdee46ffaf77fae93ea2aa7d99d66408162b05a42105bd71"},
+    {"name":"field-empty-array","validationScope":"raw-profile-projection","sourceJson":"{\"x\":[]}","canonicalUtf8":"{\"x\":[]}","id":"sha256:aafef4ec9da9c157b99080944d3884ce851f7c20323d6741681d917a2765141b"},
+    {"name":"field-empty-object","validationScope":"raw-profile-projection","sourceJson":"{\"x\":{}}","canonicalUtf8":"{\"x\":{}}","id":"sha256:c4a1c2464e2423acf24466f2207ae783cfbf4e203626a0acc68b09da2c760aa3"},
+    {"name":"nested-names-kept","validationScope":"raw-profile-projection","sourceJson":"{\"extensions\":{\"changesetId\":\"keep\",\"mimeHint\":\"keep\"}}","canonicalUtf8":"{\"extensions\":{\"changesetId\":\"keep\",\"mimeHint\":\"keep\"}}","id":"sha256:b002f901c7afca36b40276ebfba59dd86dc1a3ed6c59fdf75e49d47bf6e50739"},
+    {"name":"nested-name-semantic-change","validationScope":"raw-profile-projection","sourceJson":"{\"extensions\":{\"changesetId\":\"changed\",\"mimeHint\":\"keep\"}}","canonicalUtf8":"{\"extensions\":{\"changesetId\":\"changed\",\"mimeHint\":\"keep\"}}","id":"sha256:e9c3a2be9a15e49f9c4ca12b5dc6a5d193f75778387c9e3821ab926834a53d8c"}
+  ],
+  "rejectVectors": [
+    {"name":"duplicate-root","validationScope":"raw-profile-projection","sourceJson":"{\"a\":1,\"\\u0061\":2}","stage":"decoder","code":"duplicate-member"},
+    {"name":"duplicate-nested","validationScope":"raw-profile-projection","sourceJson":"{\"x\":{\"a\":1,\"\\u0061\":2}}","stage":"decoder","code":"duplicate-member"},
+    {"name":"duplicate-extensions","validationScope":"raw-profile-projection","sourceJson":"{\"extensions\":{\"a\":1,\"\\u0061\":2}}","stage":"decoder","code":"duplicate-member"},
+    {"name":"lone-high-surrogate","validationScope":"raw-profile-projection","sourceJson":"{\"x\":\"\\uD800\"}","stage":"decoder","code":"syntax-or-unicode"},
+    {"name":"lone-low-surrogate","validationScope":"raw-profile-projection","sourceJson":"{\"x\":\"\\uDC00\"}","stage":"decoder","code":"syntax-or-unicode"},
+    {"name":"invalid-surrogate-pair","validationScope":"raw-profile-projection","sourceJson":"{\"x\":\"\\uD800\\u0041\"}","stage":"decoder","code":"syntax-or-unicode"},
+    {"name":"unsafe-integer-positive","validationScope":"raw-profile-projection","sourceJson":"{\"n\":9007199254740992}","stage":"numeric","code":"unsafe-integer"},
+    {"name":"unsafe-integer-negative","validationScope":"raw-profile-projection","sourceJson":"{\"n\":-9007199254740992}","stage":"numeric","code":"unsafe-integer"},
+    {"name":"overflow-positive","validationScope":"raw-profile-projection","sourceJson":"{\"n\":1e400}","stage":"numeric","code":"overflow"},
+    {"name":"overflow-negative","validationScope":"raw-profile-projection","sourceJson":"{\"n\":-1e400}","stage":"numeric","code":"overflow"},
+    {"name":"underflow-positive","validationScope":"raw-profile-projection","sourceJson":"{\"n\":2e-324}","stage":"numeric","code":"underflow"},
+    {"name":"underflow-negative","validationScope":"raw-profile-projection","sourceJson":"{\"n\":-2e-324}","stage":"numeric","code":"underflow"},
+    {"name":"incomplete","validationScope":"raw-profile-projection","sourceJson":"{\"x\":","stage":"decoder","code":"incomplete"},
+    {"name":"trailing-second-value","validationScope":"raw-profile-projection","sourceJson":"{} {}","stage":"decoder","code":"trailing-value-or-junk"},
+    {"name":"trailing-junk","validationScope":"raw-profile-projection","sourceJson":"{}x","stage":"decoder","code":"trailing-value-or-junk"},
+    {"name":"media-item-shape","validationScope":"raw-profile-projection","sourceJson":"{\"mediaImpacts\":[null]}","stage":"projection","code":"media-item-not-object"}
+  ]
+}

@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:syncloom:schema:v0:changeset",
+  "title": "SyncLoom v0 immutable synchronization plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "changesetId", "baselineId", "preconditions", "operations", "conflicts", "blockers", "blocked"],
+  "properties": {
+    "schemaVersion": { "const": "v0" },
+    "changesetId": { "$ref": "#/$defs/hash" },
+    "baselineId": { "type": "string", "minLength": 1 },
+    "preconditions": {
+      "type": "object", "additionalProperties": false,
+      "required": ["left", "right"],
+      "properties": { "left": { "$ref": "#/$defs/endpointPrecondition" }, "right": { "$ref": "#/$defs/endpointPrecondition" } }
+    },
+    "operations": { "type": "array", "items": { "$ref": "#/$defs/operation" } },
+    "conflicts": { "type": "array", "items": { "$ref": "#/$defs/conflict" } },
+    "blockers": { "type": "array", "items": { "$ref": "#/$defs/blocker" } },
+    "blocked": { "type": "boolean" },
+    "mediaImpacts": { "type": "array", "items": { "$ref": "#/$defs/mediaImpact" } },
+    "extensions": { "$ref": "#/$defs/extensions" }
+  },
+  "allOf": [
+    { "if": { "properties": { "blocked": { "const": true } } }, "then": { "properties": { "blockers": { "minItems": 1 } } } },
+    { "if": { "properties": { "blocked": { "const": false } } }, "then": { "properties": { "blockers": { "maxItems": 0 } } } }
+  ],
+  "$defs": {
+    "endpointPrecondition": {
+      "type": "object", "additionalProperties": false,
+      "required": ["endpointId", "snapshotId"],
+      "properties": {
+        "endpointId": { "type": "string", "minLength": 1 },
+        "snapshotId": { "type": "string", "minLength": 1 },
+        "extensions": { "$ref": "#/$defs/extensions" }
+      }
+    },
+    "operation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["operationId", "action", "targetEndpoint", "path", "expected", "dependsOn"],
+      "properties": {
+        "operationId": { "type": "string", "minLength": 1 },
+        "action": { "enum": ["write", "delete", "mkdir", "keep-both"] },
+        "targetEndpoint": { "enum": ["left", "right"] },
+        "path": { "$ref": "#/$defs/path" },
+        "sourceEndpoint": { "enum": ["left", "right"] },
+        "sourcePath": { "$ref": "#/$defs/path" },
+        "expected": { "$ref": "#/$defs/expectedState" },
+        "targetHash": { "$ref": "#/$defs/hash" },
+        "dependsOn": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+        "deletionEvidence": { "$ref": "#/$defs/deletionEvidence" },
+        "extensions": { "$ref": "#/$defs/extensions" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "action": { "const": "write" } } },
+          "then": {
+            "required": ["sourceEndpoint", "sourcePath", "targetHash"],
+            "not": { "required": ["deletionEvidence"] },
+            "properties": { "expected": { "properties": { "kind": { "enum": ["absent", "file"] } } } }
+          }
+        },
+        {
+          "if": { "properties": { "action": { "const": "keep-both" } } },
+          "then": {
+            "required": ["sourceEndpoint", "sourcePath", "targetHash"],
+            "not": { "required": ["deletionEvidence"] },
+            "properties": { "expected": { "properties": { "kind": { "const": "absent" } } } }
+          }
+        },
+        {
+          "if": { "properties": { "action": { "const": "mkdir" } } },
+          "then": {
+            "not": { "anyOf": [{ "required": ["sourceEndpoint"] }, { "required": ["sourcePath"] }, { "required": ["targetHash"] }, { "required": ["deletionEvidence"] }] },
+            "properties": { "expected": { "properties": { "kind": { "const": "absent" } } } }
+          }
+        },
+        {
+          "if": { "properties": { "action": { "const": "delete" } } },
+          "then": {
+            "required": ["deletionEvidence"],
+            "not": { "anyOf": [{ "required": ["sourceEndpoint"] }, { "required": ["sourcePath"] }, { "required": ["targetHash"] }] },
+            "properties": { "expected": { "properties": { "kind": { "enum": ["file", "directory"] } } } }
+          }
+        }
+      ]
+    },
+    "expectedState": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["absent", "file", "directory"] },
+        "contentHash": { "$ref": "#/$defs/hash" },
+        "extensions": { "$ref": "#/$defs/extensions" }
+      },
+      "allOf": [
+        { "if": { "properties": { "kind": { "const": "file" } } }, "then": { "required": ["contentHash"] } },
+        { "if": { "properties": { "kind": { "enum": ["absent", "directory"] } } }, "then": { "not": { "required": ["contentHash"] } } }
+      ]
+    },
+    "deletionEvidence": {
+      "type": "object", "additionalProperties": false,
+      "required": ["baselinePresent", "otherEndpointMatches", "withinBudget"],
+      "properties": {
+        "baselinePresent": { "const": true },
+        "otherEndpointMatches": { "const": true },
+        "withinBudget": { "const": true },
+        "extensions": { "$ref": "#/$defs/extensions" }
+      }
+    },
+    "conflict": {
+      "type": "object", "additionalProperties": false,
+      "required": ["conflictId", "path", "kind", "reason"],
+      "properties": {
+        "conflictId": { "type": "string", "minLength": 1 },
+        "path": { "$ref": "#/$defs/path" },
+        "kind": { "enum": ["text-diverged", "type-change", "delete-modify", "keep-both-collision"] },
+        "reason": { "type": "string", "minLength": 1 },
+        "extensions": { "$ref": "#/$defs/extensions" }
+      }
+    },
+    "blocker": {
+      "type": "object", "additionalProperties": false,
+      "required": ["blockerId", "kind", "reason"],
+      "properties": {
+        "blockerId": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["conflict", "delete-budget", "precondition-drift", "capability"] },
+        "reason": { "type": "string", "minLength": 1 },
+        "conflictId": { "type": "string", "minLength": 1 },
+        "extensions": { "$ref": "#/$defs/extensions" }
+      },
+      "allOf": [
+        { "if": { "properties": { "kind": { "const": "conflict" } } }, "then": { "required": ["conflictId"] } },
+        { "if": { "properties": { "kind": { "enum": ["delete-budget", "precondition-drift", "capability"] } } }, "then": { "not": { "required": ["conflictId"] } } }
+      ]
+    },
+    "mediaImpact": {
+      "type": "object", "additionalProperties": false,
+      "required": ["mediaPath", "referencedBy"],
+      "properties": {
+        "mediaPath": { "$ref": "#/$defs/path" },
+        "mimeHint": { "type": "string" },
+        "referencedBy": { "type": "array", "items": { "$ref": "#/$defs/path" }, "uniqueItems": true },
+        "extensions": { "$ref": "#/$defs/extensions" }
+      }
+    },
+    "path": { "type": "string", "minLength": 1, "pattern": "^(?:[^./\\\\][^/\\\\]*|\\.[^./\\\\][^/\\\\]*|\\.\\.[^/\\\\]+)(?:/(?:[^./\\\\][^/\\\\]*|\\.[^./\\\\][^/\\\\]*|\\.\\.[^/\\\\]+))*$" },
+    "hash": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "extensions": { "type": "object", "additionalProperties": true }
+  }
+}
